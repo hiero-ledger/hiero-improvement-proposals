@@ -86,7 +86,6 @@ const REQUIRED_FIELDS = [
   'discussions-to',
   'type',
   'needs-hiero-approval',
-  'needs-hedera-review',
   'status',
   'created',
   'updated',
@@ -94,6 +93,7 @@ const REQUIRED_FIELDS = [
 
 const OPTIONAL_EMPTY_FIELDS = new Set([
   'working-group',
+  'needs-hedera-review',
   'last-call-date-time',
   'hedera-acceptance-decision',
   'hedera-reviewed-on',
@@ -532,16 +532,15 @@ function validateDocument(source, options = {}) {
     const workflowName = flow === 'standard'
       ? 'Standards Track Core, Service, Mirror, and Block Node'
       : 'Informational, Process, and Standards Track Application';
-    for (const field of ['needs-hiero-approval', 'needs-hedera-review']) {
-      if (['Yes', 'No'].includes(fields[field]) && fields[field] !== expectedApproval) {
-        result.push(issue(
-          'approval-for-flow',
-          field,
-          locations[field],
-          `\`${field}: ${fields[field]}\` conflicts with the HIP-1 ${workflowName} workflow.`,
-          `Use \`${field}: ${expectedApproval}\` for ${flowLabel(fields)} HIPs.`,
-        ));
-      }
+    const field = 'needs-hiero-approval';
+    if (['Yes', 'No'].includes(fields[field]) && fields[field] !== expectedApproval) {
+      result.push(issue(
+        'approval-for-flow',
+        field,
+        locations[field],
+        `\`${field}: ${fields[field]}\` conflicts with the HIP-1 ${workflowName} workflow.`,
+        `Use \`${field}: ${expectedApproval}\` for ${flowLabel(fields)} HIPs.`,
+      ));
     }
   }
 

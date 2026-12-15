@@ -44,7 +44,9 @@ function makeHip(overrides = {}) {
   headers.push(`type: ${values.type}`);
   if (values.category !== null) headers.push(`category: ${values.category}`);
   headers.push(`needs-hiero-approval: ${values.needsHieroApproval}`);
-  headers.push(`needs-hedera-review: ${values.needsHederaReview}`);
+  if (values.needsHederaReview !== null) {
+    headers.push(`needs-hedera-review: ${values.needsHederaReview}`);
+  }
   headers.push(`status: ${values.status}`);
   if (values.lastCallDateTime !== undefined) {
     headers.push(`last-call-date-time: ${values.lastCallDateTime}`);
@@ -178,6 +180,47 @@ test('new Draft HIPs pass for every HIP-1 type and category flow', async (t) => 
   }
 });
 
+test('new Draft HIPs need not set the optional network headers', async (t) => {
+  await t.test('Draft without needs-hedera-review', () => {
+    const validation = validateChange(makeHip({ hip: '0000', needsHederaReview: null }), {
+      path: 'HIP/hip-0000-example.md',
+      baseSource: null,
+      today: '2026-08-01',
+    });
+    assert.deepEqual(validation.errors, []);
+  });
+
+  await t.test('template-shaped HIP with every optional header removed', () => {
+    const template = fs.readFileSync(path.join(REPOSITORY_ROOT, 'hip-0000-template.md'), 'utf8');
+    const values = {
+      title: 'Template-shaped HIP',
+      author: 'Example Author (@example)',
+      'requested-by': 'Example Project',
+      'discussions-to': 'https://github.com/hiero-ledger/hiero-improvement-proposals/pull/123',
+      type: 'Standards Track',
+      category: 'Service',
+      status: 'Draft',
+      created: '2026-08-01',
+      updated: '2026-08-01',
+    };
+    const source = template
+      .split('\n')
+      .filter((line) => !/^[a-z-]+: <optional\b/.test(line))
+      .map((line) => {
+        const field = line.match(/^([a-z-]+):/)?.[1];
+        return field in values ? `${field}: ${values[field]}` : line;
+      })
+      .join('\n');
+
+    const validation = validateChange(source, {
+      path: 'HIP/hip-0000-example.md',
+      baseSource: null,
+      today: '2026-08-01',
+    });
+    assert.deepEqual(validation.errors, []);
+  });
+});
+
 test('new HIPs must use Draft status and the HIP-1 placeholder number and filename', () => {
   const notDraft = validateChange(makeHip({ hip: '0000', status: 'Review' }), {
     path: 'HIP/hip-0000-example.md',
@@ -248,13 +291,29 @@ test('every current status is accepted only by its HIP-1 workflow', async (t) =>
 test('approval and review flags follow each HIP-1 workflow', async (t) => {
   await t.test('approval-track categories require Yes', () => {
     for (const category of ['Core', 'Service', 'Mirror', 'Block Node']) {
-      for (const field of ['needsHieroApproval', 'needsHederaReview']) {
-        const invalid = validateDocument(makeHip({ category, [field]: 'No' }), {
-          path: 'HIP/hip-123.md',
-        });
-        assert.ok(codes(invalid).includes('approval-for-flow'), `${category} ${field}`);
+      const invalid = validateDocument(makeHip({ category, needsHieroApproval: 'No' }), {
+        path: 'HIP/hip-123.md',
+      });
+      assert.ok(codes(invalid).includes('approval-for-flow'), category);
+    }
+  });
+
+  await t.test('needs-hedera-review is optional and informational in every flow', () => {
+    const variants = [
+      { type: 'Standards Track', category: 'Core' },
+      { type: 'Standards Track', category: 'Application', needsHieroApproval: 'No' },
+      { type: 'Informational', category: null, needsHieroApproval: 'No' },
+      { type: 'Process', category: null, needsHieroApproval: 'No' },
+    ];
+    for (const variant of variants) {
+      for (const needsHederaReview of [null, 'Yes', 'No']) {
+        assertValidDocument(makeHip({ ...variant, needsHederaReview }));
       }
     }
+    const invalid = validateDocument(makeHip({ needsHederaReview: 'yes' }), {
+      path: 'HIP/hip-123.md',
+    });
+    assert.ok(codes(invalid).includes('yes-no-value'));
   });
 
   await t.test('active-flow types require No', () => {
@@ -265,7 +324,7 @@ test('approval and review flags follow each HIP-1 workflow', async (t) => {
     ];
     for (const variant of variants) {
       const invalid = validateDocument(makeHip({ ...variant }), { path: 'HIP/hip-123.md' });
-      assert.equal(codes(invalid).filter((code) => code === 'approval-for-flow').length, 2);
+      assert.equal(codes(invalid).filter((code) => code === 'approval-for-flow').length, 1);
     }
   });
 });
@@ -347,6 +406,14 @@ test('Hedera decision metadata is paired and follows approval ordering', () => {
     hederaDecision: 'Accepted',
   }), { path: 'HIP/hip-123.md' });
   assert.ok(codes(incomplete).includes('hedera-review-pair'));
+
+  const unflagged = validateDocument(makeHip({
+    status: 'Approved',
+    needsHederaReview: null,
+    hederaDecision: 'Accepted',
+    hederaReviewedOn: '2026-08-20',
+  }), { path: 'HIP/hip-123.md' });
+  assert.ok(codes(unflagged).includes('hedera-review-flag'));
 
   const tooEarly = validateDocument(makeHip({
     status: 'Review',
