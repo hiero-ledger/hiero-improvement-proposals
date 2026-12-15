@@ -59,6 +59,9 @@ function makeHip(overrides = {}) {
   if (values.hederaReviewedOn !== undefined) {
     headers.push(`hedera-reviewed-on: ${values.hederaReviewedOn}`);
   }
+  if (values.hederaReviewDate !== undefined) {
+    headers.push(`hedera-review-date: ${values.hederaReviewDate}`);
+  }
   headers.push(`created: ${values.created}`);
   headers.push(`updated: ${values.updated}`);
   if (values.requires !== undefined) headers.push(`requires: ${values.requires}`);
@@ -618,20 +621,42 @@ test('HIP number and creation date cannot change after assignment', () => {
   assert.ok(errorCodes.includes('created-date-changed'));
 });
 
-test('edits cannot remove or change existing network headers', () => {
+test('edits cannot remove existing network headers', () => {
   const edit = (base, current) => validateChange(
     makeHip({ status: 'Final', ...current, updated: '2026-09-01' }),
     { path: 'HIP/hip-123.md', baseSource: makeHip({ status: 'Final', ...base }), today: '2026-09-01' },
   );
   const decision = { hederaDecision: 'Accepted', hederaReviewedOn: '2026-08-20' };
+  const legacy = { hederaDecision: 'Accepted', hederaReviewDate: '2026-08-20' };
 
   assert.deepEqual(codes(edit({}, { needsHederaReview: null }), 'errors'), ['network-header-removed']);
-  assert.deepEqual(codes(edit({}, { needsHederaReview: 'No' }), 'errors'), ['network-header-changed']);
-  const reversed = edit(decision, { ...decision, hederaDecision: 'Not Accepted' });
-  assert.deepEqual(codes(reversed, 'errors'), ['network-header-changed']);
   assert.deepEqual(codes(edit(decision, {}), 'errors'), ['network-header-removed', 'network-header-removed']);
+  const legacyRemoved = edit(legacy, { hederaDecision: 'Accepted' });
+  assert.deepEqual(codes(legacyRemoved, 'errors'), ['network-header-removed']);
+  assert.equal(legacyRemoved.errors[0].field, 'hedera-review-date');
+  assert.deepEqual(edit(legacy, decision).errors, [], 'the legacy date may move to `hedera-reviewed-on`');
   assert.deepEqual(edit({}, decision).errors, [], 'recording a new decision adds headers');
   assert.deepEqual(edit({ needsHederaReview: null }, {}).errors, [], 'a HIP may start carrying the flag');
+});
+
+test('changed network headers warn for maintainer confirmation without failing', () => {
+  const edit = (base, current) => validateChange(
+    makeHip({ status: 'Final', ...current, updated: '2026-09-01' }),
+    { path: 'HIP/hip-123.md', baseSource: makeHip({ status: 'Final', ...base }), today: '2026-09-01' },
+  );
+  const decision = { hederaDecision: 'Accepted', hederaReviewedOn: '2026-08-20' };
+  const changes = [
+    edit({ needsHederaReview: 'No' }, {}),
+    edit({}, { needsHederaReview: 'No' }),
+    edit(decision, { ...decision, hederaDecision: 'Not Accepted' }),
+    edit({ needsHederaReview: 'No' }, { needsHederaReview: null }),
+  ];
+
+  for (const validation of changes) {
+    assert.deepEqual(validation.errors, []);
+    assert.deepEqual(codes(validation, 'warnings'), ['network-header-changed']);
+    assert.match(validation.warnings[0].suggestion, /maintainer and the network agreed/);
+  }
 });
 
 test('pre-existing legacy issues warn without blocking unrelated edits', () => {
