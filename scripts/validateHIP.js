@@ -103,6 +103,9 @@ const OPTIONAL_EMPTY_FIELDS = new Set([
   'release',
 ]);
 
+// HIP-1 network headers: informational, maintained by the HIP maintainer together with the network.
+const NETWORK_HEADERS = ['needs-hedera-review', 'hedera-acceptance-decision', 'hedera-reviewed-on'];
+
 const COLORS = {
   reset: '\u001b[0m',
   red: '\u001b[31m',
@@ -651,7 +654,7 @@ function validateDocument(source, options = {}) {
       'hedera-review-flag',
       'needs-hedera-review',
       locations['needs-hedera-review'] || 1,
-      'Recorded Hedera review metadata conflicts with `needs-hedera-review: No`.',
+      'Recorded Hedera review metadata requires `needs-hedera-review: Yes`.',
       'Use `needs-hedera-review: Yes` when a Hedera review decision is recorded.',
     ));
   }
@@ -748,6 +751,22 @@ function validateChange(source, options = {}) {
       current.locations.created || 1,
       `The HIP creation date is immutable (changed from ${base.fields.created} to ${current.fields.created}).`,
       `Restore \`created: ${base.fields.created}\`; record this edit in \`updated\` instead.`,
+    ));
+  }
+
+  for (const field of NETWORK_HEADERS) {
+    if (!hasValue(base.fields, field) || current.fields[field] === base.fields[field]) {
+      continue;
+    }
+    const removed = !hasValue(current.fields, field);
+    errors.push(issue(
+      removed ? 'network-header-removed' : 'network-header-changed',
+      field,
+      current.locations[field] || 1,
+      removed
+        ? `The network header \`${field}: ${base.fields[field]}\` was removed.`
+        : `The network header \`${field}\` changed from \`${base.fields[field]}\` to \`${current.fields[field]}\`.`,
+      `Restore \`${field}: ${base.fields[field]}\`. HIP-1 leaves network headers to the HIP maintainer together with the network.`,
     ));
   }
 
