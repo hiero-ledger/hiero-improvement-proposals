@@ -4,6 +4,27 @@ import matter from 'gray-matter';
 
 export const DEFAULT_SITE_URL = 'https://hips.hedera.com';
 
+// Stable, machine-friendly keys for the HIP-1 statuses (see scripts/validateHIP.js).
+export const STATUS_VOCABULARY = [
+  'draft', 'review', 'last-call', 'approved', 'final', 'active',
+  'deferred', 'withdrawn', 'stagnant', 'rejected', 'replaced',
+];
+
+function statusKey(status) {
+  const key = cleanText(status).toLowerCase().replace(/ /g, '-');
+  // HIP-1 replaced the legacy `Accepted` status with `Approved`.
+  if (key === 'accepted') return 'approved';
+  return STATUS_VOCABULARY.includes(key) ? key : null;
+}
+
+function hipNumbers(value) {
+  return String(value ?? '')
+    .split(/[\s,]+/)
+    .filter((part) => /^\d+$/.test(part))
+    .map(Number)
+    .filter((number) => number > 0);
+}
+
 function normalizeSiteUrl(value) {
   const url = new URL(value || DEFAULT_SITE_URL);
   url.hash = '';
@@ -99,6 +120,9 @@ function prepareDocuments(documents, siteUrl) {
         hip: number,
         title,
         status: cleanText(metadata.status),
+        statusKey: statusKey(metadata.status),
+        supersededBy: hipNumbers(metadata['superseded-by']),
+        replaces: hipNumbers(metadata.replaces),
         type: cleanText(metadata.type),
         category: cleanText(metadata.category),
         author: cleanText(metadata.author),
@@ -151,7 +175,13 @@ function llmsIndex(documents, siteUrl, generatedAt, sourceRevision) {
   const appendDocuments = (heading, description, items) => {
     lines.push('', `## ${heading}`, '', description, '');
     for (const document of items) {
-      const qualifiers = [document.status, document.type, document.category].filter(Boolean).join(' · ');
+      const successors = document.supersededBy.map((hip) => `HIP-${hip}`).join(', ');
+      const qualifiers = [
+        document.status,
+        document.type,
+        document.category,
+        successors && `superseded by ${successors}`,
+      ].filter(Boolean).join(' · ');
       const suffix = qualifiers ? `: ${qualifiers}` : '';
       lines.push(`- [HIP-${document.hip}: ${markdownLabel(document.title)}](${document.urls.markdown})${suffix}`);
     }
@@ -247,6 +277,7 @@ export function writeAiArtifacts({
     canonicalSite: canonicalSiteUrl,
     repository: 'https://github.com/hiero-ledger/hiero-improvement-proposals',
     notice: 'Entries with isDraft=true come from open pull requests and are not adopted specifications.',
+    statusVocabulary: STATUS_VOCABULARY,
     counts: { total: prepared.length, merged: mergedCount, openPullRequestDrafts: draftCount },
   };
 

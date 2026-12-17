@@ -46,7 +46,12 @@ rendering the interactive application:
   crawlers.
 
 Draft entries carry `isDraft: true`, their pull request URL and commit SHA, and
-an explicit warning that they are not adopted specifications. During deploys,
+an explicit warning that they are not adopted specifications. Every JSON record
+keeps the HIP header `status` and adds `statusKey`, one of the stable keys in
+`statusVocabulary` (`draft`, `review`, `last-call`, `approved`, `final`,
+`active`, `deferred`, `withdrawn`, `stagnant`, `rejected`, `replaced`).
+Withdrawn and replaced HIPs stay in the catalog; `supersededBy` and `replaces`
+list the related HIP numbers. During deploys,
 `GITHUB_TOKEN` is used to paginate through all open pull requests and fetch the
 draft content pinned to each PR's current commit. `SITE_URL` can override the
 default canonical host (`https://hips.hedera.com`).
