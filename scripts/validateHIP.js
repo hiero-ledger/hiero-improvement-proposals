@@ -86,7 +86,6 @@ const REQUIRED_FIELDS = [
   'discussions-to',
   'type',
   'needs-hiero-approval',
-  'needs-hedera-review',
   'status',
   'created',
   'updated',
@@ -94,6 +93,7 @@ const REQUIRED_FIELDS = [
 
 const OPTIONAL_EMPTY_FIELDS = new Set([
   'working-group',
+  'needs-hedera-review',
   'last-call-date-time',
   'hedera-acceptance-decision',
   'hedera-reviewed-on',
@@ -102,6 +102,17 @@ const OPTIONAL_EMPTY_FIELDS = new Set([
   'superseded-by',
   'release',
 ]);
+
+// HIP-1 network headers: informational, maintained by the HIP maintainer together with the network.
+const NETWORK_HEADERS = [
+  'needs-hedera-review',
+  'hedera-acceptance-decision',
+  'hedera-reviewed-on',
+  'hedera-review-date',
+];
+
+// Legacy network header names and the current header that may carry their value instead.
+const RENAMED_NETWORK_HEADERS = { 'hedera-review-date': 'hedera-reviewed-on' };
 
 const COLORS = {
   reset: '\u001b[0m',
@@ -532,16 +543,15 @@ function validateDocument(source, options = {}) {
     const workflowName = flow === 'standard'
       ? 'Standards Track Core, Service, Mirror, and Block Node'
       : 'Informational, Process, and Standards Track Application';
-    for (const field of ['needs-hiero-approval', 'needs-hedera-review']) {
-      if (['Yes', 'No'].includes(fields[field]) && fields[field] !== expectedApproval) {
-        result.push(issue(
-          'approval-for-flow',
-          field,
-          locations[field],
-          `\`${field}: ${fields[field]}\` conflicts with the HIP-1 ${workflowName} workflow.`,
-          `Use \`${field}: ${expectedApproval}\` for ${flowLabel(fields)} HIPs.`,
-        ));
-      }
+    const field = 'needs-hiero-approval';
+    if (['Yes', 'No'].includes(fields[field]) && fields[field] !== expectedApproval) {
+      result.push(issue(
+        'approval-for-flow',
+        field,
+        locations[field],
+        `\`${field}: ${fields[field]}\` conflicts with the HIP-1 ${workflowName} workflow.`,
+        `Use \`${field}: ${expectedApproval}\` for ${flowLabel(fields)} HIPs.`,
+      ));
     }
   }
 
@@ -652,7 +662,7 @@ function validateDocument(source, options = {}) {
       'hedera-review-flag',
       'needs-hedera-review',
       locations['needs-hedera-review'] || 1,
-      'Recorded Hedera review metadata conflicts with `needs-hedera-review: No`.',
+      'Recorded Hedera review metadata requires `needs-hedera-review: Yes`.',
       'Use `needs-hedera-review: Yes` when a Hedera review decision is recorded.',
     ));
   }
@@ -749,6 +759,39 @@ function validateChange(source, options = {}) {
       current.locations.created || 1,
       `The HIP creation date is immutable (changed from ${base.fields.created} to ${current.fields.created}).`,
       `Restore \`created: ${base.fields.created}\`; record this edit in \`updated\` instead.`,
+    ));
+  }
+
+  for (const field of NETWORK_HEADERS) {
+    if (!hasValue(base.fields, field)) {
+      continue;
+    }
+    const baseValue = base.fields[field];
+    const renamedTo = RENAMED_NETWORK_HEADERS[field];
+    const currentField = !hasValue(current.fields, field) && renamedTo ? renamedTo : field;
+    const currentValue = hasValue(current.fields, currentField) ? current.fields[currentField] : null;
+    if (currentValue === baseValue) {
+      continue;
+    }
+    // HIP-1 reads a missing `needs-hedera-review` as `No`, so dropping a `No` keeps its meaning.
+    if (currentValue === null && baseValue !== 'No') {
+      errors.push(issue(
+        'network-header-removed',
+        field,
+        1,
+        `The network header \`${field}: ${baseValue}\` was removed.`,
+        `Restore \`${field}: ${baseValue}\`. To record a different network decision, change the value instead of removing it.`,
+      ));
+      continue;
+    }
+    warnings.push(issue(
+      'network-header-changed',
+      field,
+      current.locations[currentField] || 1,
+      currentValue === null
+        ? `The network header \`${field}: ${baseValue}\` was removed.`
+        : `The network header \`${field}\` changed from \`${baseValue}\` to \`${currentValue}\`.`,
+      'Confirm that the HIP maintainer and the network agreed to this change; HIP-1 leaves network headers to them.',
     ));
   }
 
@@ -882,7 +925,7 @@ function printResult(filePath, validation, options = {}) {
   }
 
   if (validation.warnings.length > 0) {
-    console.warn(`${useColor ? COLORS.yellow : ''}⚠ ${validation.warnings.length} pre-existing issue${validation.warnings.length === 1 ? '' : 's'} also found; they do not fail this PR because it did not introduce them.${useColor ? COLORS.reset : ''}`);
+    console.warn(`${useColor ? COLORS.yellow : ''}⚠ ${validation.warnings.length} warning${validation.warnings.length === 1 ? '' : 's'} also found; they do not fail this PR (pre-existing issues it did not introduce, or network-header changes to confirm).${useColor ? COLORS.reset : ''}`);
     validation.warnings.forEach((entry, index) => console.warn(formatIssue(entry, index, useColor)));
   }
 
@@ -895,7 +938,7 @@ function printResult(filePath, validation, options = {}) {
       console.log(`::error file=${annotationPath}${line},title=${title}::${message}`);
     }
     for (const entry of validation.warnings) {
-      const title = escapeWorkflowProperty(`Pre-existing HIP-1 issue: ${entry.code}`);
+      const title = escapeWorkflowProperty(`HIP-1 warning: ${entry.code}`);
       const annotationPath = escapeWorkflowProperty(displayPath);
       const line = Number.isInteger(entry.line) && entry.line > 0 ? `,line=${entry.line}` : '';
       const message = escapeWorkflowData(`${entry.message} Fix: ${entry.suggestion}`);
@@ -914,14 +957,14 @@ function appendStepSummary(results) {
   const lines = [
     '## HIP-1 validation',
     '',
-    `Validated ${results.length} changed HIP${results.length === 1 ? '' : 's'}: ${errorCount} error${errorCount === 1 ? '' : 's'}, ${warningCount} pre-existing warning${warningCount === 1 ? '' : 's'}.`,
+    `Validated ${results.length} changed HIP${results.length === 1 ? '' : 's'}: ${errorCount} error${errorCount === 1 ? '' : 's'}, ${warningCount} warning${warningCount === 1 ? '' : 's'}.`,
     '',
     '| HIP | Result |',
     '| --- | --- |',
   ];
   for (const { filePath, validation } of results) {
     const status = validation.errors.length === 0
-      ? `✅ Pass${validation.warnings.length ? ` (${validation.warnings.length} pre-existing warning${validation.warnings.length === 1 ? '' : 's'})` : ''}`
+      ? `✅ Pass${validation.warnings.length ? ` (${validation.warnings.length} warning${validation.warnings.length === 1 ? '' : 's'})` : ''}`
       : `❌ ${validation.errors.length} error${validation.errors.length === 1 ? '' : 's'}`;
     lines.push(`| <code>${escapeSummaryCell(normalizePath(filePath))}</code> | ${status} |`);
   }

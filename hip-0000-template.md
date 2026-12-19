@@ -3,7 +3,7 @@ hip: 0000 # Assigned by HIP editor.
 title: <The HIP Title> # Keep concise and descriptive.
 author: <list of authors\' real names and GitHub handles, e.g., Jane Doe (@janedoe), John Smith (@johnsmith)>
 working-group: <optional list of key stakeholders\' real names and GitHub handles who are actively involved in shaping the HIP>
-requested-by: <optional name(s) of individual(s), project(s), or organization(s) requesting or sponsoring the HIP>
+requested-by: <name(s) of individual(s), project(s), or organization(s) requesting or sponsoring the HIP>
 discussions-to: <URL of the GitHub Pull Request for this HIP> # This will be filled by the HIP editor upon PR creation.
 type: <Standards Track | Informational | Process> # Refer to HIP-1 for definitions.
 category: <Core | Service | Mirror | Block Node | Application | Process> # Required for Standards Track and Process HIPs. Refer to HIP-1 for category definitions.
